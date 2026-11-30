@@ -15,6 +15,7 @@ const SETTINGS = {
   bonusEnergy: 35,      // ...this much energy if you've lost some
   maxHearts: 3,         // ...or a heart if you're full (each heart saves you once)
   shieldFrames: 100,    // how long you're safe after a heart saves you
+  demoReadPause: 70,    // how-to-play: frames to stop on each new caption so you can read it
   jumpPower: 14.5,      // bigger = higher jumps
   gravity: 0.8,
   sprintBoost: 1.4,     // speed multiplier while holding → / D
@@ -42,7 +43,12 @@ const ramp = (n, k) => 1 - Math.exp(-(n - 1) / k);
 // How each running level is built. n = level number (1 to 80)
 function levelConfig(n) {
   const speed = 5.5 + 7 * ramp(n, 14);              // 5.5 at level 1, ~9 at 10, ~12.5 later
-  const length = 5500 + Math.min(n - 1, 20) * 650;  // distance to the portal (stops growing at level 21)
+  const alien = n % SETTINGS.alienEvery === 0;
+  const volcano = n % SETTINGS.volcanoEvery === 0;
+  const lavaZone = n % SETTINGS.lavaZoneEvery === 0 && !volcano;
+  let length = 5500 + Math.min(n - 1, 20) * 650;    // distance to the portal (stops growing at level 21)
+  if (lavaZone) length += 3000;                     // extra room for the lava zone
+  if (volcano) length = Math.round(length * 1.5);   // volcano levels are longer
   const margin = 1.25 - 0.17 * ramp(n, 12);         // spare time: 25% early on, 8% later
   return {
     speed,
@@ -60,9 +66,9 @@ function levelConfig(n) {
     gapVariety: 0.8 - 0.65 * ramp(n, 10),           // smaller = packed tighter
     gapTight: 0.15 * ramp(n, 15),                   // shaves the gap between hazards
     timeLimit: Math.ceil((length / (speed * 60)) * margin),
-    alien: n % SETTINGS.alienEvery === 0,           // fruit alien chase level
-    volcano: n % SETTINGS.volcanoEvery === 0,       // volcano obstacle course
-    lavaZone: n % SETTINGS.lavaZoneEvery === 0 && n % SETTINGS.volcanoEvery !== 0, // a lava section partway through
+    alien,       // fruit alien chase level
+    volcano,     // volcano obstacle course
+    lavaZone,    // a lava section partway through
   };
 }
 
@@ -137,7 +143,7 @@ const Sound = {
     }
     if (this.ctx.state === "suspended") this.ctx.resume();
   },
-  ready() { return this.ctx && !this.muted; },
+  ready() { return this.ctx && !this.muted && !solving; },
   tone(f1, f2, start, dur, type = "sine", vol = 0.2) {
     const c = this.ctx, t = c.currentTime + start;
     const o = c.createOscillator(), g = c.createGain();
@@ -507,6 +513,7 @@ const Music = {
 
 // Music plays during the game, stops for the blender, game over and menu
 function syncMusic() {
+  if (solving) return;
   const want = PAUSABLE.includes(mode) && !paused;
   if (want && !Music.playing) Music.start();
   else if (!want && Music.playing) Music.stop();
@@ -545,9 +552,12 @@ window.addEventListener("pointercancel", endPointer);
 
 const anyKey = (...ks) => ks.some((k) => keys[k]);
 const touching = (a) => [...pointers.values()].includes(a);
-const wantJump = () => anyKey(" ", "arrowup", "w") || touching("jump");
-const wantDuck = () => anyKey("arrowdown", "s") || touching("duck");
-const wantSprint = () => anyKey("arrowright", "d");
+// In the how-to-play demo the game presses the buttons itself (demoKeys)
+let demoKeys = null;
+let solving = false;
+const wantJump = () => (demoKeys ? !!demoKeys.jump : anyKey(" ", "arrowup", "w") || touching("jump"));
+const wantDuck = () => (demoKeys ? !!demoKeys.duck : anyKey("arrowdown", "s") || touching("duck"));
+const wantSprint = () => (demoKeys ? false : anyKey("arrowright", "d"));
 
 // ================= GAME STATE =================
 // title | playing | cutscene | flying | warp | dying | over
@@ -558,14 +568,15 @@ let paused = false;
 // Things you collect that carry over from level to level
 let run = { suns: 0, waters: 0, hearts: 0 };
 
-function startLevel(n) {
-  const cfg = levelConfig(n);
-  const world = cfg.volcano ? generateVolcano(cfg, n) : generateLevel(cfg, n);
+function startLevel(n, preset = null) {
+  const cfg = preset ? preset.cfg : levelConfig(n);
+  const world = preset ? structuredClone(preset.world) : cfg.volcano ? generateVolcano(cfg, n) : generateLevel(cfg, n);
+  demoKeys = null;
   L = {
     n,
     cfg,
     phase: "run",
-    palette: cfg.volcano ? VOLCANO_PALETTE : PALETTES[(n - 1) % PALETTES.length],
+    palette: cfg.volcano ? VOLCANO_PALETTE : PALETTES[Math.max(0, n - 1) % PALETTES.length],
     distance: 0,
     frame: 0,
     timeLeft: cfg.timeLimit * 60,
@@ -588,9 +599,119 @@ function startLevel(n) {
 }
 
 // The spaceship part at the end of each level
+// ================= HOW TO PLAY (a demo the game plays by itself) =================
+const DEMO_CAPTIONS = [
+  [0, 1150, "Jump!", "Space, ↑ or W  (on a phone: tap the right side)"],
+  [1150, 1800, "Duck!", "Hold ↓ or S  (on a phone: hold the left side)"],
+  [1800, 2700, "Blueberries and knives get you straight away!", "Raspberries just take some energy ⚡"],
+  [2700, 3600, "Grab suns ☀️ and splash through puddles 💧", "They give you energy. Every 5th one gives a bonus!"],
+  [3600, 4550, "Jump up the wobbly cutting boards", "Hold → to run faster"],
+  [4550, 6150, "Lava! Don't fall in", "Hop across the rock ledges and dodge the fireballs"],
+  [6150, 99999, "Jump over banana peels", "Reach the portal before the timer runs out!"],
+];
+let demoShipObs = null;
+
+function buildDemoLevel() {
+  const cfg = { ...levelConfig(3), speed: 6, length: 6900, alien: false, volcano: false, lavaZone: false, timeLimit: 999 };
+  const world = { fruits: [], knives: [], platforms: [], pickups: [], pits: [], fireballs: [], zone: null };
+  world.fruits.push(makeFruit("rasp", 900, false));                     // jump
+  world.fruits.push(makeFruit("blue", 1500, true));                     // duck
+  world.knives.push({ x: 2100 });                                       // instant hazards
+  world.fruits.push(makeFruit("blue", 2450, false));
+  world.fruits.push(makeFruit("rasp", 3000, false));                    // energy
+  world.pickups.push({ kind: "sun", x: 3010, y: GROUND_Y - 95, taken: false });
+  world.pickups.push({ kind: "puddle", x: 3380, y: GROUND_Y, taken: false });
+  world.platforms.push({ x: 3800, y: GROUND_Y - 80, w: 170, wobble: 0 }, { x: 4010, y: GROUND_Y - 150, w: 170, wobble: 0 });
+  world.knives.push({ x: 4035 }, { x: 4080 });                          // knives under the boards
+  world.pickups.push({ kind: "sun", x: 4095, y: GROUND_Y - 225, taken: false });
+  world.pits.push({ x: 4700, w: 390 });                                 // lava lake with ledges
+  world.platforms.push({ x: 4750, y: GROUND_Y - 70, w: 110, wobble: 0, rock: true }, { x: 4930, y: GROUND_Y - 125, w: 110, wobble: 0, rock: true });
+  world.pits.push({ x: 5500, w: 110 });                                 // lava pit
+  world.fireballs.push({ x: 6000, y: GROUND_Y - 18, vx: -3, wave: 0, t: 0, hit: false, heard: false });
+  world.fruits.push(makeFruit("peel", 6400, false));                    // banana peel
+  return { cfg, world };
+}
+
+const actionKeys = (a) => ({ jump: a === 1, duck: a === 2 });
+
+// Find button presses that get through: try nothing / jump / duck a few frames at a time,
+// backing up whenever the banana would get hurt or die. Returns one action per frame.
+function planPhase(from, to, acts, stepN) {
+  const snap = () => ({ L: structuredClone(L), mode });
+  const load = (sv) => { L = structuredClone(sv.L); mode = sv.mode; };
+  const stack = [{ s: snap(), i: 0, via: null }];
+  let tries = 0;
+  while (stack.length && tries++ < 200000) {
+    const top = stack[stack.length - 1];
+    if (top.i >= acts.length) { stack.pop(); continue; }
+    load(top.s);
+    const a = acts[top.i++];
+    const energy = L.energy;
+    for (let f = 0; f < stepN; f++) { demoKeys = actionKeys(a); update(); if (mode !== from) break; }
+    if (mode === to) {
+      const path = [...stack.slice(1).map((n) => n.via), a];
+      return path.flatMap((x) => Array(stepN).fill(x));
+    }
+    // in the demo, don't take hits either (it's showing you how to do it properly)
+    if (mode === from && L.energy >= energy) stack.push({ s: snap(), i: 0, via: a });
+  }
+  return null;
+}
+
+function startDemo() {
+  hideOverlays();
+  const preset = buildDemoLevel();
+  demoShipObs = null;
+  const saveRun = { ...run };
+  solving = true;
+  startLevel(0, preset);
+  L.demo = true;
+  const runPlan = planPhase("playing", "cutscene", [0, 2, 1], 4);
+  while (mode === "cutscene") { demoKeys = {}; update(); }
+  const flyPlan = mode === "flying" ? planPhase("flying", "warp", [0, 1], 3) : null;
+  solving = false;
+  run = saveRun;
+  // now play it for real
+  startLevel(0, preset);
+  L.demo = true;
+  L.plan = { run: runPlan || [], fly: flyPlan || [] };
+  L.runI = 0;
+  L.flyI = 0;
+}
+
+const DEMO_FLIGHT_CAPTION = [0, 0, "Fly the fruit bowl!", "Hold Space to go up, let go to come down. Dodge the blueberries!"];
+function currentDemoCaption() {
+  if (L.phase === "flight") return DEMO_FLIGHT_CAPTION;
+  return DEMO_CAPTIONS.find(([a, b]) => L.distance >= a && L.distance < b) || null;
+}
+
+function drawDemoCaption() {
+  const c = currentDemoCaption();
+  if (!c) return;
+  const [, , title, sub] = c;
+  ctx.save();
+  ctx.fillStyle = "rgba(255,248,230,0.92)";
+  ctx.strokeStyle = "#3b2a1a";
+  ctx.lineWidth = 3;
+  const bw = 620, bh = 74, bx = W / 2 - bw / 2, by = 112;
+  ctx.beginPath();
+  ctx.roundRect ? ctx.roundRect(bx, by, bw, bh, 16) : ctx.rect(bx, by, bw, bh);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = "#3b2a1a";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = `bold 26px ${TEXT_FONT}`;
+  ctx.fillText(title, W / 2, by + 26);
+  ctx.font = `17px ${TEXT_FONT}`;
+  ctx.fillText(sub, W / 2, by + 54);
+  ctx.restore();
+}
+
 // Start the current level again from the beginning
 function replayLevel() {
   if (!L) return;
+  if (L.demo) return startDemo();
   hideOverlays();
   run = { ...L.startRun };
   startLevel(L.n);
@@ -602,8 +723,13 @@ function startShip() {
   L.shipDist = 0;
   L.flyT = 0;
   L.ship = { y: 130, vy: 0 };
-  L.flight = flightConfig(L.n);
-  L.shipObs = generateFlight(L.flight);
+  L.flight = L.demo ? { ...flightConfig(2), length: 1800 } : flightConfig(L.n);
+  if (L.demo) {
+    if (!demoShipObs) demoShipObs = generateFlight(L.flight);
+    L.shipObs = structuredClone(demoShipObs);
+  } else {
+    L.shipObs = generateFlight(L.flight);
+  }
   L.particles = [];
   L.texts = [];
   L.shield = 0;
@@ -627,6 +753,7 @@ function retry() {
 function backToMenu() {
   hideOverlays();
   L = null;
+  demoKeys = null;
   mode = "title";
   setPaused(false);
   showControls(false);
@@ -657,8 +784,8 @@ function generateLevel(cfg, n) {
   const world = { fruits, knives, platforms, pickups, pits: [], fireballs: [], zone: null };
   let zone = null;
   if (cfg.lavaZone) {
-    const start = cfg.length * 0.4;
-    zone = { start, end: start + 2200 + Math.min(n, 40) * 30 };
+    const start = cfg.length * 0.3;
+    zone = { start, end: start + 4500 + Math.min(n, 40) * 50 };
   }
 
   while (x < cfg.length - 700) {
@@ -1078,6 +1205,7 @@ function updateFlying() {
 function updateWarp() {
   L.warpT++;
   if (L.warpT >= 150) {
+    if (L.demo) return backToMenu();
     if (L.n >= MAX_LEVEL) return showWin();
     startLevel(L.n + 1);
   }
@@ -1233,6 +1361,11 @@ function showControls(on) {
 
 function update() {
   if (paused) { syncMusic(); return; }
+  if (L && L.demo && L.plan && !solving) {
+    if (mode === "playing") demoKeys = actionKeys(L.plan.run[L.runI++] || 0);
+    else if (mode === "flying") demoKeys = actionKeys(L.plan.fly[L.flyI++] || 0);
+    else demoKeys = {};
+  }
   if (mode === "title") { titleScroll += 3; syncMusic(); return; }
   if (mode === "playing") updatePlaying();
   else if (mode === "cutscene") updateCutscene();
@@ -2247,9 +2380,9 @@ function drawHUD() {
     ctx.strokeRect(96, 89, 88, 12);
   }
 
-  outlinedText(flight ? `Level ${L.n} of ${MAX_LEVEL} · Fly!` : `Level ${L.n} of ${MAX_LEVEL}`, W / 2, 44, 22);
+  outlinedText(L.demo ? "How to play" : flight ? `Level ${L.n} of ${MAX_LEVEL} · Fly!` : `Level ${L.n} of ${MAX_LEVEL}`, W / 2, 44, 22);
 
-  if (!flight) {
+  if (!flight && !L.demo) {
     const secs = Math.max(0, Math.ceil(L.timeLeft / 60));
     outlinedText(`⏱ ${secs}`, W - 55, 44, 24, secs <= 5 ? "#ff4d4d" : "white");
   }
@@ -2370,14 +2503,17 @@ function drawFlightWorld() {
   } else if (mode === "warp") {
     const t = L.warpT;
     drawShip(SHIP_X + t * t * 0.08, s.y - t * t * 0.06, t, true, 0.42, -0.3, true);
-    if (t > 40 && L.n >= MAX_LEVEL) {
+    if (t > 40 && L.demo) {
+      outlinedText("That's how you play!", W / 2, 200, 52, "#ffd93b");
+      outlinedText("Now press Play and have a go", W / 2, 250, 24);
+    } else if (t > 40 && L.n >= MAX_LEVEL) {
       outlinedText("YOU DID IT!", W / 2, 200, 60, "#ffd93b");
     } else if (t > 40) {
       outlinedText(`Level ${L.n + 1}`, W / 2, 200, 60, "#ffd93b");
       outlinedText("It's getting harder...", W / 2, 250, 24);
     }
   }
-  if (mode === "flying" && L.flyT < 110) {
+  if (mode === "flying" && L.flyT < 110 && !L.demo) {
     outlinedText("Fly the fruit bowl!", W / 2, 180, 40, "#ffd93b");
     outlinedText("Hold Space / ↑ to go up. Dodge the blueberries!", W / 2, 222, 20);
   }
@@ -2420,7 +2556,8 @@ function draw() {
     outlinedText("Press Resume or P to keep going", W / 2, 245, 22);
   }
 
-  if (mode === "playing" && L.frame < 120) {
+  if (L.demo) drawDemoCaption();
+  else if (mode === "playing" && L.frame < 120) {
     ctx.save();
     ctx.globalAlpha = L.frame < 90 ? 1 : 1 - (L.frame - 90) / 30;
     outlinedText(`Level ${L.n}`, W / 2, 170, 56, "#ffd93b");
@@ -2441,11 +2578,23 @@ function draw() {
 // ================= MAIN LOOP (fixed 60 updates/sec) =================
 const STEP = 1000 / 60;
 let last = 0, acc = 0;
+let demoTick = false;
 function frame(ts) {
   if (!last) last = ts;
   acc += Math.min(ts - last, 250);
   last = ts;
-  while (acc >= STEP) { update(); acc -= STEP; }
+  while (acc >= STEP) {
+    acc -= STEP;
+    if (L && L.demo && !paused) {
+      // the how-to-play demo runs at half speed, and stops for a moment on each new caption
+      if (L.demoHold > 0) { L.demoHold--; continue; }
+      demoTick = !demoTick;
+      if (!demoTick) continue;
+      const cap = currentDemoCaption();
+      if (cap !== L.demoCap) { L.demoCap = cap; L.demoHold = SETTINGS.demoReadPause; }
+    }
+    update();
+  }
   draw();
   requestAnimationFrame(frame);
 }
@@ -2456,6 +2605,7 @@ function clickThen(fn) {
 document.getElementById("start-btn").addEventListener("click", clickThen(startGame));
 document.getElementById("retry-btn").addEventListener("click", clickThen(retry));
 continueBtn.addEventListener("click", clickThen(continueGame));
+document.getElementById("howto-btn").addEventListener("click", clickThen(startDemo));
 pauseBtn.addEventListener("click", clickThen(() => setPaused(!paused)));
 document.getElementById("replay-btn").addEventListener("click", clickThen(replayLevel));
 document.getElementById("menu-btn2").addEventListener("click", clickThen(backToMenu));
