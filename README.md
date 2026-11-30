@@ -19,12 +19,15 @@ Open `index.html` in a browser. No install or server needed.
 - Some fruit floats at head height: duck under it
 - Every 20th level (20, 40, 60, 80) a fruit alien chases you. It gains on you each time you get hit or slip; run faster (→) to pull ahead. Reach the portal and you're safe
 - Every 30th level (30, 60) is a volcano obstacle course: lava pits (falling in is instant toast), lava lakes you cross on rock ledges, and fireballs that fly across at different heights (⚠️ warns you). Level 60 also has the fruit alien
-- Every 2nd level (2, 4, 6...) has a lava zone partway through, with the same lava pits, ledges and fireballs
+- Every 2nd level (2, 4, 6...) has a long lava zone partway through, with the same lava pits, ledges and fireballs
 - Reach the portal before the timer runs out, then fly the fruit-bowl spaceship past the blueberries
 - If you die in the spaceship, "Try again" restarts the flight, not the whole level
 
 ## Levels
 80 levels that slowly get faster and busier. Beat level 80 to win. "Continue" on the title screen starts from your best level.
+
+## How to play
+Press "▶ How to play" on the title screen to watch the banana play a practice level by itself, with captions explaining everything.
 
 ## Controls
 - Jump / fly up: Space / ↑ / W
