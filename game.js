@@ -24,7 +24,7 @@ const SETTINGS = {
   shipLift: 0.55,       // spaceship: how fast it rises while you hold jump
   shipFall: 0.5,        // spaceship: how fast it sinks when you let go
   volcanoEvery: 30,     // every 30th level is a volcano obstacle course
-  lavaZoneEvery: 5,     // every 5th level has a lava zone partway through
+  lavaZoneEvery: 2,     // every 2nd level has a lava zone partway through
   fireballDamage: 35,
   alienEvery: 20,       // a fruit alien chases you every 20th level
   alienStartGap: 400,   // how far behind you it starts
