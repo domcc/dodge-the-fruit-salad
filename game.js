@@ -24,6 +24,7 @@ const SETTINGS = {
   shipLift: 0.55,       // spaceship: how fast it rises while you hold jump
   shipFall: 0.5,        // spaceship: how fast it sinks when you let go
   volcanoEvery: 30,     // every 30th level is a volcano obstacle course
+  lavaZoneEvery: 5,     // every 5th level has a lava zone partway through
   fireballDamage: 35,
   alienEvery: 20,       // a fruit alien chases you every 20th level
   alienStartGap: 400,   // how far behind you it starts
@@ -61,6 +62,7 @@ function levelConfig(n) {
     timeLimit: Math.ceil((length / (speed * 60)) * margin),
     alien: n % SETTINGS.alienEvery === 0,           // fruit alien chase level
     volcano: n % SETTINGS.volcanoEvery === 0,       // volcano obstacle course
+    lavaZone: n % SETTINGS.lavaZoneEvery === 0 && n % SETTINGS.volcanoEvery !== 0, // a lava section partway through
   };
 }
 
@@ -652,8 +654,21 @@ function generateLevel(cfg, n) {
   const airDistance = 38 * cfg.speed * SETTINGS.sprintBoost; // how far a jump carries you
   const pick = () => (Math.random() < cfg.blueChance ? "blue" : "rasp");
   let x = 900; // a little run-up first
+  const world = { fruits, knives, platforms, pickups, pits: [], fireballs: [], zone: null };
+  let zone = null;
+  if (cfg.lavaZone) {
+    const start = cfg.length * 0.4;
+    zone = { start, end: start + 2200 + Math.min(n, 40) * 30 };
+  }
 
   while (x < cfg.length - 700) {
+    if (zone && !world.zone && x >= zone.start) {
+      // the lava zone
+      const zs = x;
+      x = addVolcanoSection(world, cfg, zs, Math.min(zone.end, cfg.length - 900), true);
+      world.zone = { start: zs, end: x };
+      continue;
+    }
     const r = Math.random();
     if (r < cfg.platformChance) {
       // A staircase of cutting boards with knives underneath
@@ -700,16 +715,19 @@ function generateLevel(cfg, n) {
     }
     x += gap;
   }
-  return { fruits, knives, platforms, pickups, pits: [], fireballs: [] };
+  return world;
 }
 
-// Volcano obstacle course: lava pits, lava lakes with rock ledges, flying fireballs
-function generateVolcano(cfg, n) {
-  const fruits = [], knives = [], platforms = [], pickups = [], pits = [], fireballs = [];
+// Volcano pieces between world x = start and end: lava pits, lava lakes with
+// rock ledges, a few knives and fruit, and fireballs. Returns where it finished.
+function addVolcanoSection(world, cfg, start, end, lakeFirst = false) {
+  const { fruits, knives, platforms, pickups, pits, fireballs } = world;
   const airDistance = 38 * cfg.speed * SETTINGS.sprintBoost;
-  let x = 900;
-  while (x < cfg.length - 800) {
-    const r = Math.random();
+  let x = start;
+  let first = true;
+  while (x < end) {
+    const r = first && lakeFirst ? 0.5 : Math.random() * (lakeFirst ? 0.8 : 1); // zones: lava only, no fruit
+    first = false;
     if (r < 0.35) {
       // a lava pit to jump over
       const w = 90 + Math.random() * 70;
@@ -719,8 +737,8 @@ function generateVolcano(cfg, n) {
       // a lava lake: hop across the rock ledges
       const count = 2 + Math.floor(Math.random() * 2);
       const lw = 110, between = 70;
-      const heights = [70, 130, 90, 150];
-      const shift = Math.random() < 0.5 ? 0 : 1;
+      const heights = [70, 125, 85, 140]; // first ledge is always the low one, so you can reach it from the ground
+      const shift = 0;
       const lakeStart = x;
       let lx = x + 50;
       for (let i = 0; i < count; i++) {
@@ -743,13 +761,21 @@ function generateVolcano(cfg, n) {
   }
   // Fireballs fly across from the right at three heights:
   // low (jump over), middle (duck under), high (watch out on the ledges)
-  for (let fx = 1500; fx < cfg.length - 300; fx += 450 + Math.random() * 500) {
+  for (let fx = start + 600; fx < x + 300; fx += 450 + Math.random() * 500) {
     const lane = Math.random();
     const y = lane < 0.4 ? GROUND_Y - 18 : lane < 0.75 ? 330 : 205;
     fireballs.push({ x: fx, y, vx: -(3 + Math.random() * 3), wave: lane >= 0.75 ? 20 : 0, t: 0, hit: false, heard: false });
   }
-  return { fruits, knives, platforms, pickups, pits, fireballs };
+  return x;
 }
+
+// A whole volcano level
+function generateVolcano(cfg, n) {
+  const world = { fruits: [], knives: [], platforms: [], pickups: [], pits: [], fireballs: [], zone: null };
+  addVolcanoSection(world, cfg, 900, cfg.length - 800);
+  return world;
+}
+
 
 function generateFlight(fc) {
   const obs = [];
@@ -894,6 +920,12 @@ function updatePlaying() {
     if (sx < W + 150) { o.x += o.vx; o.spin += o.vx / o.r; } // starts rolling once it's nearly on screen
   }
   if (p.slip > 0) p.slip--;
+
+  if (L.zone && !L.zoneWarned && L.distance > L.zone.start - 450) {
+    L.zoneWarned = true;
+    floatText("🌋 Lava zone!", W / 2, 170, "#ffb703");
+    Sound.whoosh();
+  }
 
   for (const fb of L.fireballs) {
     if (fb.hit) continue;
@@ -2233,8 +2265,24 @@ function drawRunWorld() {
   const toScreen = (wx) => wx - L.distance + PLAYER_X;
   if (L.cfg.volcano) {
     drawVolcanoBackdrop(L.distance, L.frame + L.cutT + (L.deathT || 0));
-    drawLavaPits();
+  } else if (L.zone) {
+    // fade the volcano in as you get near the lava zone, and out after it
+    const d = L.distance;
+    const k = clamp(Math.min(d - (L.zone.start - 450), L.zone.end + 250 - d) / 350, 0, 1);
+    if (k > 0) {
+      ctx.save();
+      ctx.globalAlpha = k * 0.6;
+      const g = ctx.createLinearGradient(0, 0, 0, GROUND_Y);
+      g.addColorStop(0, VOLCANO_PALETTE.skyTop);
+      g.addColorStop(1, VOLCANO_PALETTE.skyBot);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, W, GROUND_Y);
+      ctx.globalAlpha = k;
+      drawVolcanoBackdrop(d, L.frame + (L.deathT || 0));
+      ctx.restore();
+    }
   }
+  if (L.pits.length) drawLavaPits();
   const portalX = toScreen(L.cfg.length) + 25;
   if (portalX < W + 100) drawPortal(portalX, L.frame + L.cutT);
 
@@ -2379,7 +2427,12 @@ function draw() {
     if (L.cfg.volcano) {
       outlinedText("VOLCANO! Jump the lava and dodge the fireballs!", W / 2, 218, 26, "#ffb703");
       if (L.cfg.alien) outlinedText("...and a fruit alien is chasing you!", W / 2, 252, 22, "#ff8fc0");
-    } else if (L.cfg.alien) outlinedText("RUN! A fruit alien is chasing you!", W / 2, 218, 26, "#ff8fc0");
+    } else if (L.cfg.alien) {
+      outlinedText("RUN! A fruit alien is chasing you!", W / 2, 218, 26, "#ff8fc0");
+      if (L.cfg.lavaZone) outlinedText("...and there's a lava zone!", W / 2, 252, 22, "#ffb703");
+    } else if (L.cfg.lavaZone) {
+      outlinedText(`Reach the portal in ${L.cfg.timeLimit}s! Watch out for the lava zone!`, W / 2, 218, 24);
+    }
     else outlinedText(`Reach the portal in ${L.cfg.timeLimit}s!`, W / 2, 218, 24);
     ctx.restore();
   }
