@@ -82,3 +82,16 @@ button.small-btn {
   font-size: 18px;
   padding: 8px 22px;
 }
+
+.home-link {
+  position: absolute;
+  top: 14px;
+  left: 18px;
+  font-size: 16px;
+  color: #3b2a1a;
+  text-decoration: none;
+  background: rgba(255, 255, 255, 0.7);
+  padding: 6px 14px;
+  border-radius: 999px;
+}
+.home-link:hover { background: white; }
