@@ -4,7 +4,7 @@ A collection of HTML5 browser games. Open `index.html` in a browser to pick a ga
 
 ## Games
 - [Dodge The Fruit Salad](games/dodge-the-fruit-salad/): a banana-kid runner with 80 levels, lava, fireballs and a fruit alien
-- [Christmas Tree Dilemma](games/christmas-tree-dilemma/): coming soon
+- [Christmas Tree Dilemma](games/christmas-tree-dilemma/): drag the tree home and decorate it to match the picture
 
 ## Adding a game
 1. Make a folder in `games/` with its own `index.html` (and any `style.css` / `game.js`).

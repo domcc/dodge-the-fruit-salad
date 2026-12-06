@@ -28,26 +28,26 @@
         title: "Christmas Tree Dilemma",
         folder: "christmas-tree-dilemma",
         emoji: "🎄",
-        blurb: "Coming soon…",
-        colors: ["#1b4332", "#081c15"],
-        soon: true,
+        blurb: "Drag the tree home on your sled, find a decoration at the end of each level, and put it in the right spot to match the picture!",
+        colors: ["#28476b", "#0b1d2a"],
+        isNew: true,
       },
     ];
 
     const main = document.getElementById("games");
     for (const g of GAMES) {
       const card = document.createElement("a");
-      card.className = "card" + (g.soon ? " soon" : "");
+      card.className = "card" + (g.isNew ? " new" : "");
       card.href = `games/${g.folder}/index.html`;
       card.innerHTML = `
         <div class="art" style="background: linear-gradient(${g.colors[0]}, ${g.colors[1]})">
           <span>${g.emoji}</span>
-          ${g.soon ? '<em class="badge">New!</em>' : ""}
+          ${g.isNew ? '<em class="badge">New!</em>' : ""}
         </div>
         <div class="info">
           <h2>${g.title}</h2>
           <p>${g.blurb}</p>
-          <span class="play">${g.soon ? "Take a peek" : "Play"} ▶</span>
+          <span class="play">Play ▶</span>
         </div>`;
       main.appendChild(card);
     }
