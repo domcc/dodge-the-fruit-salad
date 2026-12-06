@@ -1,26 +1,32 @@
 # Christmas Tree Dilemma
 by Eloise Catherin
 
-Drag the Christmas tree home on your sled, and decorate it to look like the picture.
+Pull the Christmas tree to the sleigh, fly the sleigh to grab a present, and decorate the tree to look exactly like the picture.
 
 ## Play
 Open `index.html` in this folder, or the landing page at the top of the project, in a browser.
 
 ## How it works
-- A new game shows you the goal: a decorated tree. Each new game makes a different design. It stays in the corner while you play.
-- Each level you pull the tree home on your sled. Jump over snowmen, piles of presents and rolling snowballs, duck under flying snowballs, and watch out for ice. Hot cocoa gives you energy.
-- At the end of the level you open a present with a decoration inside. Tap the spot on the tree where it goes (or use the arrow keys and Enter).
-  - Right spot: it goes on the tree.
-  - Wrong spot: you lose it for this round, and the right spot is shown. That spot comes up again in a later level.
-- The star is always the last decoration. Fill all 12 spots to win, and the tree lights up.
+- A new game shows you the goal: a tree with 30 decorations (a different design every game). It stays in the corner while you play.
+- Every level has two parts (80 levels, getting harder and harder):
+  1. **On the ground:** pull the tree on your sled.
+     - 🔴 Red baubles take all your energy. 🔵 Blue baubles take half.
+     - Piles of Christmas tree leaves take half.
+     - Some baubles hang at head height: duck under them.
+     - Jump up the advent calendars; they wobble side to side.
+  2. **In the air:** hop in the sleigh (you and the tree) and fly. Grab the 🎁 present on the way. Miss it and you try the flight again.
+- ⭐ Stars and 💧 water drops give energy. Every 5 (mixed) gives a ❤️, which saves you once (up to 3).
+- Open the present and put the decoration in the right spot (tap it, or arrows + Enter). Right spot: it goes on. Wrong spot: you lose it this round, the right spot is shown, and it comes back later.
+- There are 12 kinds of decoration, including six colours of bauble, so look closely. The star always comes last.
+- Fill all 30 spots to win. If the tree isn't finished after level 80, you keep going on bonus levels.
 - Progress is saved, so "Continue" picks up where you left off.
 
 ## Controls
-- Jump: Space / ↑ · Duck: ↓ · Run faster: → · Pause: P · Sound: M · Music: N
-- Phone: tap the right side to jump, hold the left side to duck. Tap the tree to place decorations.
+- Jump: Space / ↑ · Duck: ↓ · Run faster: → · Fly up: hold Space / ↑ · Pause: P · Sound: M · Music: N
+- Phone: tap the right side to jump (or fly up), hold the left side to duck. Tap the tree to place decorations.
 
 ## Tweaking
-At the top of `game.js`: `SETTINGS` (energy, damage, jump), `DECOR_TYPES` and `SLOTS` (the decorations and where they go), and `levelConfig(n)` (how levels get harder).
+At the top of `game.js`: `SETTINGS`, `DECOR_TYPES` and `SLOTS`, `levelConfig(n)` and `flightConfig(n)`.
 
 ## Checking levels
-`node tests/check.js` plays sample levels automatically and reports whether each can be finished.
+`node tests/check.js` plays sample levels automatically (ground and flight, including grabbing the present) and reports whether each can be finished.
