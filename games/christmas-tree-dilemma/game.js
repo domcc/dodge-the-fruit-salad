@@ -65,8 +65,8 @@ function flightConfig(n) {
   return {
     speed: 5.5 + 4.5 * ramp(m, 20),
     length: 2600 + Math.min(m - 1, 30) * 60,
-    gateChance: 0.2 + 0.7 * ramp(m, 15),      // walls of baubles with a gap to fly through
-    gap: 170 - 55 * ramp(m, 20),
+    gateChance: 0.2 + 0.6 * ramp(m, 15),      // walls of baubles with a gap to fly through
+    gap: 175 - 45 * ramp(m, 20),
     redChance: 0.3 + 0.4 * ramp(m, 15),
   };
 }
@@ -159,23 +159,36 @@ const Sound = {
   win() { if (!this.ready()) return; [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, i) => this.tone(f, f, i * 0.12, 0.4, "triangle", 0.12)); },
 };
 
-// Jingle Bells (a very old tune, free for anyone to use), plus a little bass
-const BPM = 150, BEAT = 60 / BPM;
+// ================= THE SONG =================
+// "Oh Christmas trees, oh Christmas trees, dodge the bad of Christmas trees..."
+// sung by a synth voice to the tune of "O Christmas Tree" (a very old tune, free for anyone to use).
+// Press N to turn it on or off.
+const BPM = 112, BEAT = 60 / BPM;
 const NOTE = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 const freq = (n) => 440 * 2 ** ((NOTE[n[0]] + 12 * (Number(n.slice(-1)) + 1) - 69) / 12);
-// [note, beats]
-const MELODY = [
-  ["E5", 1], ["E5", 1], ["E5", 2], ["E5", 1], ["E5", 1], ["E5", 2], ["E5", 1], ["G5", 1], ["C5", 1.5], ["D5", 0.5], ["E5", 4],
-  ["F5", 1], ["F5", 1], ["F5", 1.5], ["F5", 0.5], ["F5", 1], ["E5", 1], ["E5", 1], ["E5", 0.5], ["E5", 0.5],
-  ["E5", 1], ["D5", 1], ["D5", 1], ["E5", 1], ["D5", 2], ["G5", 2],
+// How each word sounds: [start sound, vowel, end sound]
+const VOWELS = { o: [500, 900, 2400], i: [380, 1900, 2700], a: [800, 1250, 2600], ee: [300, 2250, 3000], uh: [600, 1150, 2500] };
+const SYL = {
+  oh: ["", "o", ""], christ: ["k", "i", "s"], mas: ["m", "a", "s"], trees: ["t", "ee", "z"],
+  dodge: ["d", "o", "j"], the: ["th", "uh", ""], bad: ["b", "a", "d"], of: ["", "uh", "v"],
+};
+// [word, note, beats]
+const SONG = [
+  ["oh", "G4", 1], ["christ", "C5", 1.5], ["mas", "C5", 0.5], ["trees", "C5", 2],
+  ["oh", "D5", 1], ["christ", "E5", 1.5], ["mas", "E5", 0.5], ["trees", "E5", 2],
+  ["dodge", "E5", 1], ["the", "D5", 0.5], ["bad", "E5", 0.5], ["of", "F5", 1], ["christ", "B4", 1], ["mas", "D5", 1], ["trees", "C5", 2],
+  ["dodge", "G5", 1], ["the", "G5", 0.5], ["bad", "E5", 0.5], ["of", "A5", 1], ["christ", "G5", 1], ["mas", "F5", 1], ["trees", "F5", 2],
+  ["christ", "E5", 1], ["mas", "D5", 1], ["trees", "C5", 3], [null, null, 2],
 ];
+const BASS = ["C3", "C3", "G2", "C3", "F2", "G2", "C3", "G2", "F2", "G2", "C3"];
+
 const Music = {
   enabled: true, playing: false, timer: null, out: null, i: 0, next: 0, beat: 0,
   start() {
     const c = Sound.ctx;
     if (!c || this.playing) return;
     this.playing = true; this.i = 0; this.beat = 0; this.next = c.currentTime + 0.1;
-    this.out = c.createGain(); this.out.gain.value = 0.4; this.out.connect(c.destination);
+    this.out = c.createGain(); this.out.gain.value = 0.5; this.out.connect(c.destination);
     this.timer = setInterval(() => this.schedule(), 30);
   },
   stop() {
@@ -187,22 +200,95 @@ const Music = {
   schedule() {
     const c = Sound.ctx;
     const on = this.enabled && !Sound.muted;
-    this.out.gain.setTargetAtTime(on ? 0.4 : 0, c.currentTime, 0.03);
+    this.out.gain.setTargetAtTime(on ? 0.5 : 0, c.currentTime, 0.03);
     while (this.next < c.currentTime + 0.15) {
-      const [n, beats] = MELODY[this.i];
+      const [word, note, beats] = SONG[this.i];
       const dur = beats * BEAT;
       if (on) {
-        Sound.tone(freq(n), freq(n), this.next - c.currentTime, dur * 0.9, "triangle", 0.12, this.out);
-        Sound.tone(freq(n) * 2, freq(n) * 2, this.next - c.currentTime, 0.15, "sine", 0.03, this.out); // sleigh-bell sparkle
-        if (Math.floor(this.beat) % 2 === 0 && this.beat % 1 === 0) {
-          const bass = ["C3", "C3", "F3", "G3"][Math.floor(this.beat / 4) % 4];
-          Sound.tone(freq(bass), freq(bass), this.next - c.currentTime, BEAT * 0.9, "sine", 0.18, this.out);
+        if (word) {
+          const [onset, vowel, coda] = SYL[word];
+          this.voice(onset, vowel, coda, freq(note), this.next, dur * 0.92);
+          Sound.tone(freq(note) * 2, freq(note) * 2, this.next - c.currentTime, 0.12, "sine", 0.025, this.out); // little bell sparkle
+        }
+        // bass on every third beat
+        for (let b = Math.ceil(this.beat / 3) * 3; b < this.beat + beats; b += 3) {
+          const bass = BASS[Math.floor(b / 3) % BASS.length];
+          Sound.tone(freq(bass), freq(bass), this.next - c.currentTime + (b - this.beat) * BEAT, BEAT * 1.5, "triangle", 0.16, this.out);
         }
       }
       this.next += dur;
       this.beat += beats;
-      this.i = (this.i + 1) % MELODY.length;
+      this.i = (this.i + 1) % SONG.length;
+      if (this.i === 0) this.beat = 0;
     }
+  },
+  noiseAt(t, dur, vol, type, f) {
+    const c = Sound.ctx;
+    const s = c.createBufferSource(); s.buffer = Sound.noiseBuf; s.loop = true;
+    const fl = c.createBiquadFilter(); fl.type = type; fl.frequency.value = f;
+    const g = c.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    s.connect(fl).connect(g).connect(this.out);
+    s.start(t); s.stop(t + dur + 0.02);
+  },
+  // A singing voice: a buzzy tone shaped by vowel filters, with little noises for the consonants
+  voice(onset, vowel, coda, f0, t, dur) {
+    const c = Sound.ctx;
+    const V = VOWELS[vowel];
+    const codaDur = coda ? Math.min(0.13, dur * 0.3) : 0;
+    const vStart = t + (onset && onset !== "m" ? 0.035 : 0);
+    const vEnd = Math.max(vStart + 0.06, t + dur - codaDur);
+    // start sounds
+    if (onset === "k") this.noiseAt(t, 0.045, 0.3, "bandpass", 2200);
+    else if (onset === "t") this.noiseAt(t, 0.035, 0.3, "highpass", 4000);
+    else if (onset === "d") this.noiseAt(t, 0.025, 0.2, "bandpass", 1600);
+    else if (onset === "b") this.noiseAt(t, 0.02, 0.25, "lowpass", 800);
+    else if (onset === "th") this.noiseAt(t, 0.05, 0.12, "highpass", 3200);
+    // the sung vowel
+    const src = c.createOscillator();
+    src.type = "sawtooth";
+    src.frequency.setValueAtTime(f0, vStart);
+    const vib = c.createOscillator(); vib.frequency.value = 5.5;
+    const vibAmt = c.createGain();
+    vibAmt.gain.setValueAtTime(0, vStart);
+    vibAmt.gain.linearRampToValueAtTime(f0 * 0.014, vEnd);
+    vib.connect(vibAmt).connect(src.frequency);
+    const env = c.createGain();
+    env.connect(this.out);
+    const formants = [[V[0], 4, 1.4], [V[1], 5, 0.9], [V[2], 8, 0.3]].map(([fr, q, gn]) => {
+      const bp = c.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.setValueAtTime(fr, vStart); bp.Q.value = q;
+      const g = c.createGain(); g.gain.value = gn;
+      src.connect(bp).connect(g).connect(env);
+      return bp;
+    });
+    const dry = c.createBiquadFilter(); dry.type = "lowpass"; dry.frequency.value = 1600;
+    const dryG = c.createGain(); dryG.gain.value = 0.12;
+    src.connect(dry).connect(dryG).connect(env);
+    const v = 0.45;
+    env.gain.setValueAtTime(0.0001, vStart);
+    if (onset === "m") {
+      // "m": a short hum before the vowel opens up
+      env.gain.exponentialRampToValueAtTime(v * 0.45, vStart + 0.015);
+      env.gain.setValueAtTime(v * 0.45, vStart + 0.05);
+      env.gain.exponentialRampToValueAtTime(v, vStart + 0.09);
+      formants[0].frequency.setValueAtTime(270, vStart);
+      formants[0].frequency.setValueAtTime(270, vStart + 0.05);
+      formants[0].frequency.exponentialRampToValueAtTime(V[0], vStart + 0.09);
+    } else {
+      env.gain.exponentialRampToValueAtTime(v, vStart + 0.025);
+    }
+    env.gain.setValueAtTime(v, Math.max(vStart + 0.09, vEnd - 0.04));
+    env.gain.exponentialRampToValueAtTime(0.0001, vEnd);
+    src.start(vStart); vib.start(vStart);
+    src.stop(vEnd + 0.05); vib.stop(vEnd + 0.05);
+    // end sounds
+    if (coda === "s") this.noiseAt(vEnd - 0.01, codaDur, 0.2, "highpass", 5000);
+    else if (coda === "z") this.noiseAt(vEnd - 0.01, codaDur, 0.13, "highpass", 4500);
+    else if (coda === "j") this.noiseAt(vEnd - 0.01, codaDur, 0.2, "bandpass", 2600);
+    else if (coda === "d") this.noiseAt(vEnd, 0.03, 0.2, "bandpass", 1600);
+    else if (coda === "v") this.noiseAt(vEnd - 0.01, codaDur, 0.08, "lowpass", 1500);
   },
 };
 
@@ -404,6 +490,8 @@ function circleHitsBox(cx, cy, r, b) {
 function kidBox(p) { const h = p.ducking ? 24 : 44; return { x: PLAYER_X - 11, y: p.y - h, w: 22, h }; }
 function sledBox(p) { return { x: PLAYER_X - 86, y: p.y - 26, w: 60, h: 24 }; }
 function sleighBox(s) { return { x: SLEIGH_X - 52, y: s.y - 26, w: 100, h: 40 }; }
+// Only the kid's body gets hurt. The sled, the sleigh and the tree can touch things safely.
+function riderBox(s) { return { x: SLEIGH_X + 15, y: s.y - 54, w: 22, h: 50 }; }
 
 function floatText(text, x, y, color = "white") { L.texts.push({ text, x, y, color, life: 70 }); }
 function burst(x, y, color, count, power = 4) {
@@ -521,8 +609,9 @@ function updateGround() {
       const sx = o.x - L.distance + PLAYER_X;
       if (sx < PLAYER_X - 140 || sx > PLAYER_X + 60) continue;
       let touched;
-      if (o.type === "leaves") touched = boxes.some((b) => boxesTouch(b, { x: sx - 26, y: GROUND_Y - 20, w: 52, h: 20 }));
-      else touched = boxes.some((b) => circleHitsBox(sx, o.y, o.r * 0.85, b));
+      const body = boxes[0]; // just the kid
+      if (o.type === "leaves") touched = boxesTouch(body, { x: sx - 26, y: GROUND_Y - 20, w: 52, h: 20 });
+      else touched = circleHitsBox(sx, o.y, o.r * 0.85, body);
       if (!touched) continue;
       if (o.type === "bauble" && o.color === "red") { o.hit = true; hit("all", sx, o.y, "#ff2e4d"); }
       else {
@@ -572,7 +661,7 @@ function updateFlying() {
       if (o.hit) continue;
       const sx = o.x - L.flyDist + SLEIGH_X;
       if (Math.abs(sx - SLEIGH_X) > 90) continue;
-      if (!circleHitsBox(sx, o.y, o.r * 0.85, box)) continue;
+      if (!circleHitsBox(sx, o.y, o.r * 0.85, riderBox(s))) continue;
       if (o.color === "blue" && L.hurt > 0) continue;
       o.hit = true;
       if (o.color === "red") hit("all", sx, o.y, "#ff2e4d");
