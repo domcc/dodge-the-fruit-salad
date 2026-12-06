@@ -63,4 +63,4 @@ header .credit { font-style: italic; opacity: 0.75; margin-top: 6px; font-size: 
   border-radius: 999px;
   font-size: 18px;
 }
-.card.soon .play { background: #2d6a4f; }
+.card.new .play { background: #d62828; }
