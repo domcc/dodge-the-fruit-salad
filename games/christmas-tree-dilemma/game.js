@@ -93,7 +93,11 @@ function loadSave() {
     return s && s.target && s.target.length === SLOTS.length ? s : null;
   } catch (e) { return null; }
 }
-function storeSave() { try { localStorage.setItem("ctd-save2", JSON.stringify(save)); } catch (e) {} }
+function storeSave() { if (demo) return; try { localStorage.setItem("ctd-save2", JSON.stringify(save)); } catch (e) {} }
+// The how-to-play demo (see further down). While it runs it uses its own pretend save.
+let demo = null;      // { attract: true for the silent preview on the title screen, realSave }
+let demoKeys = null;  // the buttons the demo is "pressing"
+let solving = false;  // true while the demo works out its moves
 save = loadSave();
 
 function makeTarget() {
@@ -122,7 +126,7 @@ const Sound = {
     }
     if (this.ctx.state === "suspended") this.ctx.resume();
   },
-  ready() { return this.ctx && !this.muted; },
+  ready() { return this.ctx && !this.muted && !solving && !(demo && demo.attract); },
   tone(f1, f2, start, dur, type = "sine", vol = 0.2, dest) {
     const c = this.ctx, t = c.currentTime + start;
     const o = c.createOscillator(), g = c.createGain();
@@ -303,7 +307,9 @@ window.addEventListener("keydown", (e) => {
   if (e.repeat) return;
   if (k === "m") Sound.muted = !Sound.muted;
   if (k === "n") Music.enabled = !Music.enabled;
+  if (demo && demo.attract) return; // the preview behind the title screen ignores keys
   if (k === "p" || k === "escape") setPaused(!paused);
+  if (demo) return;
   if (mode === "intro" && L.t > 20 && (k === " " || k === "enter")) startLevel(save.level);
   else if (mode === "place") placeKey(k);
   else if ((mode === "result" || mode === "missed") && L.t > 50 && (k === " " || k === "enter")) afterMessage();
@@ -334,9 +340,9 @@ window.addEventListener("pointerup", endPointer);
 window.addEventListener("pointercancel", endPointer);
 const anyKey = (...ks) => ks.some((k) => keys[k]);
 const touching = (a) => [...pointers.values()].includes(a);
-const wantJump = () => anyKey(" ", "arrowup", "w") || touching("jump");
-const wantDuck = () => anyKey("arrowdown", "s") || touching("duck");
-const wantSprint = () => anyKey("arrowright", "d");
+const wantJump = () => (demoKeys ? !!demoKeys.jump : anyKey(" ", "arrowup", "w") || touching("jump"));
+const wantDuck = () => (demoKeys ? !!demoKeys.duck : anyKey("arrowdown", "s") || touching("duck"));
+const wantSprint = () => (demoKeys ? false : anyKey("arrowright", "d"));
 
 // ================= GAME STATE =================
 // title | intro | playing | takeoff | flying | missed | unwrap | place | result | fail | finished
@@ -352,7 +358,14 @@ function setPaused(on) {
   if (paused) for (const k in keys) keys[k] = false;
 }
 function hideOverlays() { for (const o of [startScreen, failScreen, winScreen]) o.classList.add("hidden"); }
+function stopDemo() {
+  if (!demo) return;
+  save = demo.realSave;
+  demo = null;
+  demoKeys = null;
+}
 function showMenu() {
+  stopDemo();
   hideOverlays();
   mode = "title";
   L = null;
@@ -362,8 +375,10 @@ function showMenu() {
   continueBtn.classList.toggle("hidden", !canContinue);
   if (canContinue) continueBtn.textContent = `Continue (level ${save.level}, ${placedCount()}/${SLOTS.length} on the tree)`;
   startScreen.classList.remove("hidden");
+  startDemo(true); // the moving preview behind the title screen
 }
 function newGame() {
+  stopDemo();
   save = { target: makeTarget(), placed: {}, level: 1, hearts: 0, stars: 0, waters: 0 };
   storeSave();
   showIntro();
@@ -375,9 +390,10 @@ function showIntro() {
   mode = "intro";
 }
 
-function startLevel(n) {
+function startLevel(n, preset = null) {
+  if (!preset) stopDemo();
   hideOverlays();
-  const cfg = levelConfig(n);
+  const cfg = preset ? preset.cfg : levelConfig(n);
   save.level = n;
   storeSave();
   L = {
@@ -385,18 +401,19 @@ function startLevel(n) {
     distance: 0, frame: 0, t: 0,
     energy: SETTINGS.maxEnergy, hurt: 0, stumble: 0, shield: 0,
     player: { y: GROUND_Y, vy: 0, onGround: true, ducking: false, board: null },
-    ...generateGround(cfg, n),
+    ...(preset ? structuredClone(preset.world) : generateGround(cfg, n)),
+    demoFlight: preset ? preset.flight : null,
     particles: [], texts: [],
     startSave: { hearts: save.hearts, stars: save.stars, waters: save.waters },
   };
   mode = "playing";
   setPaused(false);
-  controls.classList.remove("hidden");
+  controls.classList.toggle("hidden", !!(demo && demo.attract));
 }
 
 function startFlight() {
   L.phase = "flight";
-  L.flight = flightConfig(L.n);
+  L.flight = L.demoFlight ? L.demoFlight.cfg : flightConfig(L.n);
   L.flyDist = 0;
   L.frame = 0;
   L.t = 0;
@@ -404,13 +421,13 @@ function startFlight() {
   L.energy = Math.max(L.energy, 50);
   L.hurt = 0;
   L.shield = 0;
-  Object.assign(L, generateFlight(L.flight));
+  Object.assign(L, L.demoFlight ? structuredClone(L.demoFlight.world) : generateFlight(L.flight));
   L.particles = [];
   L.texts = [];
   L.flightSave = { hearts: save.hearts, stars: save.stars, waters: save.waters, energy: L.energy };
   mode = "flying";
   setPaused(false);
-  controls.classList.remove("hidden");
+  controls.classList.toggle("hidden", !!(demo && demo.attract));
   Sound.bells();
 }
 
@@ -547,6 +564,8 @@ function hit(kind, x, y, color) {
 }
 
 function fail() {
+  if (solving) { mode = "fail"; return; } // the demo is just trying moves out: this one doesn't work
+  if (demo) return endDemo();
   mode = "fail";
   controls.classList.add("hidden");
   $("fail-msg").textContent = L.phase === "flight"
@@ -782,6 +801,7 @@ function update() {
   titleT++;
   syncMusic();
   if (paused) return;
+  if (demo && !solving && L && L.plan) { demoStep(); if (!demo) return; }
   if (mode === "playing") updateGround();
   else if (mode === "takeoff") updateTakeoff();
   else if (mode === "flying") updateFlying();
@@ -791,9 +811,117 @@ function update() {
   updateParticles();
 }
 function syncMusic() {
-  const want = mode !== "title" && mode !== "fail" && !paused;
+  if (solving) return;
+  const want = mode !== "title" && mode !== "fail" && !paused && !(demo && demo.attract);
   if (want && !Music.playing) Music.start();
   else if (!want && Music.playing) Music.stop();
+}
+
+// ================= HOW TO PLAY (a demo the game plays by itself) =================
+const DEMO_CAPTIONS = [
+  [0, 950, "Pull the tree to the sleigh!", "Jump: Space or ↑  (on a phone: tap the right side)"],
+  [950, 1600, "🔵 Blue baubles take half your energy", "Jump over them!"],
+  [1600, 2250, "Duck under hanging baubles", "Hold ↓  (on a phone: hold the left side)"],
+  [2250, 2950, "🔴 Red baubles take ALL your energy!", "Never touch them"],
+  [2950, 3550, "Prickly leaf piles take half", "Only your body counts. The sled is safe"],
+  [3550, 4250, "Grab ⭐ stars and 💧 water for energy", "Every 5 gives you a ❤️ that saves you once"],
+  [4250, 99999, "Jump up the wobbly advent calendars", "Then reach the sleigh!"],
+];
+const DEMO_STAGE_CAPTIONS = {
+  takeoff: ["Into the sleigh!", "You and the tree fly together"],
+  flying: ["Fly! Hold Space to go up", "Grab the 🎁 present, or you'll have to fly again"],
+  unwrap: ["Open the present", "There's a decoration inside"],
+  place: ["Put it in the right spot", "Look closely at the goal picture!"],
+  result: ["Right spot: it goes on the tree", "Wrong spot: you lose it this round. Fill all 30 to win!"],
+};
+function currentDemoCaption() {
+  if (DEMO_STAGE_CAPTIONS[mode]) return DEMO_STAGE_CAPTIONS[mode];
+  const c = DEMO_CAPTIONS.find(([a, b]) => L.distance >= a && L.distance < b);
+  return c ? [c[2], c[3]] : null;
+}
+
+function buildDemoLevel() {
+  const cfg = { ...levelConfig(3), speed: 6, length: 5600 };
+  const world = { obs: [], calendars: [], pickups: [] };
+  world.obs.push(bauble("blue", 1150));
+  world.obs.push(bauble("blue", 1800, true));
+  world.obs.push(bauble("red", 2450));
+  world.obs.push({ type: "leaves", x: 3150 });
+  world.pickups.push({ kind: "water", x: 3700, y: GROUND_Y - 24, taken: false }, { kind: "star", x: 3880, y: GROUND_Y - 24, taken: false });
+  world.calendars.push({ x: 4450, y: GROUND_Y - 80, w: 160, wobble: 0, day: 3 }, { x: 4650, y: GROUND_Y - 150, w: 160, wobble: 0, day: 14 });
+  world.obs.push(bauble("red", 4665), bauble("red", 4700));
+  const fcfg = { ...flightConfig(3), speed: 5.5, length: 1900 };
+  const fworld = {
+    flyObs: [{ x: 700, y: 140, r: 15, color: "blue" }, { x: 700, y: 330, r: 15, color: "red" }, { x: 1050, y: 90, r: 15, color: "red" }],
+    flyPickups: [{ kind: "star", x: 880, y: 220, taken: false }],
+    present: { x: 1350, y: 210, got: false },
+  };
+  return { cfg, world, flight: { cfg: fcfg, world: fworld } };
+}
+
+const actionKeys = (a) => ({ jump: a === 1, duck: a === 2 });
+// Work out button presses that get through without getting hurt (and grab the present when flying)
+function planPhase(from, to, acts, stepN) {
+  const snap = () => ({ L: structuredClone(L), mode, save: structuredClone(save) });
+  const load = (v) => { L = structuredClone(v.L); mode = v.mode; save = structuredClone(v.save); };
+  const stack = [{ s: snap(), i: 0, via: null }];
+  let tries = 0;
+  while (stack.length && tries++ < 200000) {
+    const top = stack[stack.length - 1];
+    let order = acts;
+    if (from === "flying") order = L.sleigh && L.sleigh.y > (L.present.got ? 200 : L.present.y) ? [1, 0] : [0, 1];
+    if (top.i >= order.length) { stack.pop(); continue; }
+    load(top.s);
+    const a = order[top.i++];
+    const energy = L.energy;
+    for (let f = 0; f < stepN; f++) { demoKeys = actionKeys(a); update(); if (mode !== from) break; }
+    if (mode === to) return [...stack.slice(1).map((n) => n.via), a].flatMap((x) => Array(stepN).fill(x));
+    if (mode === from && L.energy >= energy) stack.push({ s: snap(), i: 0, via: a });
+  }
+  return null;
+}
+
+function startDemo(attract) {
+  const realSave = demo ? demo.realSave : save;
+  demo = { attract, realSave };
+  if (!attract) hideOverlays();
+  // a pretend game with a few decorations already on the tree
+  const fake = { target: makeTarget(), placed: {}, level: 1, hearts: 0, stars: 0, waters: 0 };
+  for (const i of [0, 2, 5, 9, 14, 17, 21, 26]) if (i !== 0) fake.placed[i] = fake.target[i];
+  const preset = buildDemoLevel();
+  save = structuredClone(fake);
+  solving = true;
+  startLevel(1, preset);
+  const runPlan = planPhase("playing", "takeoff", [0, 2, 1], 4);
+  while (mode === "takeoff") { demoKeys = {}; update(); }
+  const flyPlan = mode === "flying" ? planPhase("flying", "unwrap", [0, 1], 3) : null;
+  solving = false;
+  demoKeys = null;
+  save = structuredClone(fake);
+  startLevel(1, preset);
+  L.plan = { run: runPlan || [], fly: flyPlan || [] };
+  L.runI = 0;
+  L.flyI = 0;
+  if (attract) { startScreen.classList.remove("hidden"); controls.classList.add("hidden"); }
+}
+
+function endDemo() {
+  const attract = demo && demo.attract;
+  stopDemo();
+  if (attract) showMenu(); else showMenu();
+}
+
+// each frame of the demo: press the planned buttons, and do the decorating by itself
+function demoStep() {
+  if (mode === "playing") demoKeys = actionKeys(L.plan.run[L.runI++] || 0);
+  else if (mode === "flying") demoKeys = actionKeys(L.plan.fly[L.flyI++] || 0);
+  else demoKeys = {};
+  if (mode === "place") {
+    L.demoTarget = L.demoTarget ?? emptySlots().find((i) => save.target[i] === L.award);
+    if (L.t > 90) { L.hover = L.demoTarget; }
+    if (L.t > 120) choose(L.demoTarget);
+  } else if (mode === "result" && L.t > 150) endDemo();
+  else if (mode === "missed" || mode === "finished") endDemo();
 }
 
 // ================= DRAWING =================
@@ -1217,7 +1345,7 @@ function drawHUD() {
   outlinedText(`⭐ ${save.stars}  💧 ${save.waters}  (❤️ in ${toHeart})`, 14, 48, 15, "white", "left");
   outlinedText(`🎄 ${placedCount()} / ${SLOTS.length}`, 14, 72, 15, "white", "left");
   const flight = L.phase === "flight";
-  outlinedText(`${levelName(L.n)}${flight ? " · Fly!" : ""}`, W / 2 - 60, 22, 22, "#ffe94d");
+  outlinedText(demo ? "How to play" : `${levelName(L.n)}${flight ? " · Fly!" : ""}`, W / 2 - 60, 22, 22, "#ffe94d");
   const prog = flight ? L.flyDist / L.flight.length : L.distance / L.cfg.length;
   ctx.fillStyle = "rgba(0,0,0,0.35)"; ctx.fillRect(W / 2 - 170, 40, 220, 8);
   ctx.fillStyle = flight ? "#4dd2ff" : "#ffe94d"; ctx.fillRect(W / 2 - 170, 40, 220 * clamp(prog, 0, 1), 8);
@@ -1266,7 +1394,7 @@ function drawGround() {
   drawSnowfall(L.frame + L.t);
   drawHUD();
   drawGoal();
-  if (mode === "playing" && L.frame < 110) {
+  if (mode === "playing" && L.frame < 110 && !demo) {
     ctx.save(); ctx.globalAlpha = L.frame < 80 ? 1 : 1 - (L.frame - 80) / 30;
     outlinedText(L.n > SETTINGS.maxLevel ? `Bonus level ${L.n - SETTINGS.maxLevel}` : `Level ${L.n}`, W / 2 - 60, 170, 52, "#ffe94d");
     outlinedText("Pull the tree to the sleigh! Don't touch the baubles!", W / 2 - 60, 214, 19);
@@ -1307,7 +1435,7 @@ function drawFlight() {
   drawSnowfall(L.frame);
   drawHUD();
   drawGoal();
-  if (mode === "flying" && L.frame < 110) {
+  if (mode === "flying" && L.frame < 110 && !demo) {
     outlinedText("Fly the sleigh! Grab the present 🎁", W / 2 - 60, 170, 32, "#ffe94d");
     outlinedText("Hold Space / ↑ to go up, let go to come down", W / 2 - 60, 208, 18);
   }
@@ -1399,11 +1527,35 @@ function draw() {
   else if (mode === "unwrap") drawUnwrap();
   else if (L.phase === "flight") drawFlight();
   else drawGround();
+  if (demo && !demo.attract) { drawDemoHand(); drawDemoCaption(); }
+  if (demo && demo.attract && L && (mode === "unwrap" || mode === "place" || mode === "result")) drawDemoHand();
   if (paused) {
     ctx.fillStyle = "rgba(0,0,0,0.4)"; ctx.fillRect(0, 0, W, H);
     outlinedText("Paused", W / 2, 190, 56, "#ffe94d");
     outlinedText("Press Resume or P to keep going", W / 2, 240, 20);
   }
+}
+function drawDemoCaption() {
+  const c = currentDemoCaption();
+  if (!c) return;
+  ctx.save();
+  ctx.fillStyle = "rgba(255,250,240,0.95)";
+  ctx.strokeStyle = OUTLINE;
+  ctx.lineWidth = 3;
+  const bw = 560, bh = 70, bx = W / 2 - 60 - bw / 2, by = 92;
+  roundRect(bx, by, bw, bh, 16); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = OUTLINE; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.font = `bold 24px ${TEXT_FONT}`; ctx.fillText(c[0], bx + bw / 2, by + 25);
+  ctx.font = `16px ${TEXT_FONT}`; ctx.fillText(c[1], bx + bw / 2, by + 51);
+  ctx.restore();
+}
+function drawDemoHand() {
+  if (mode !== "place" || L.demoTarget === undefined) return;
+  const k = easeOut(clamp((L.t - 30) / 60, 0, 1));
+  const s = slotScreen(L.demoTarget);
+  const x = lerp(W - 125, s.x, k), y = lerp(H - 90, s.y, k);
+  ctx.font = "34px sans-serif"; ctx.textAlign = "left"; ctx.textBaseline = "top";
+  ctx.fillText("👆", x - 10, y + 4);
 }
 let titlePreview = null;
 function makeTargetPreview() { return titlePreview || (titlePreview = makeTarget()); }
@@ -1411,24 +1563,41 @@ function makeTargetPreview() { return titlePreview || (titlePreview = makeTarget
 // ================= MAIN LOOP (60 updates a second) =================
 const STEP = 1000 / 60;
 let last = 0, acc = 0;
+let demoTick = false;
 function frame(ts) {
   if (!last) last = ts;
   acc += Math.min(ts - last, 250);
   last = ts;
-  while (acc >= STEP) { update(); acc -= STEP; }
+  while (acc >= STEP) {
+    acc -= STEP;
+    if (demo && !demo.attract && !paused && L && L.plan) {
+      // the how-to-play demo runs at half speed and stops for a moment on each new caption
+      if (L.demoHold > 0) { L.demoHold--; continue; }
+      demoTick = !demoTick;
+      if (!demoTick) continue;
+      const cap = currentDemoCaption();
+      const key = cap ? cap[0] : null;
+      if (key !== L.demoCap) { L.demoCap = key; if (key) L.demoHold = 70; }
+    }
+    update();
+  }
   draw();
   requestAnimationFrame(frame);
 }
 
 const click = (fn) => (e) => { Sound.init(); e.currentTarget.blur(); fn(); };
 $("new-btn").addEventListener("click", click(newGame));
-continueBtn.addEventListener("click", click(() => startLevel(save.level)));
+$("howto-btn").addEventListener("click", click(() => startDemo(false)));
+continueBtn.addEventListener("click", click(() => { stopDemo(); startLevel(save.level); }));
 $("retry-btn").addEventListener("click", click(retry));
 $("menu-btn").addEventListener("click", click(showMenu));
 $("menu-btn2").addEventListener("click", click(showMenu));
 $("again-btn").addEventListener("click", click(newGame));
 pauseBtn.addEventListener("click", click(() => setPaused(!paused)));
-$("restart-btn").addEventListener("click", click(() => { if (L && L.n) { Object.assign(save, L.startSave); startLevel(L.n); } }));
+$("restart-btn").addEventListener("click", click(() => {
+  if (demo) return startDemo(false);
+  if (L && L.n) { Object.assign(save, L.startSave); startLevel(L.n); }
+}));
 
 showMenu();
 requestAnimationFrame(frame);

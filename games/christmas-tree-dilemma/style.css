@@ -40,6 +40,7 @@ canvas {
   border-radius: 16px;
   background: rgba(8, 20, 35, 0.72);
 }
+#start-screen { background: rgba(20, 6, 61, 0.5); }
 .overlay.clear { background: none; pointer-events: none; }
 .overlay.clear .buttons { pointer-events: auto; }
 .overlay h1 { font-size: clamp(30px, 5.5vw, 54px); text-shadow: 0 3px 0 #9d0208; }
@@ -82,3 +83,28 @@ button.small-btn { font-size: 18px; padding: 8px 22px; }
   border-radius: 999px;
 }
 .home-link:hover { background: rgba(255, 255, 255, 0.3); }
+
+/* "How to play" looks like a video button */
+button.video-btn {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 19px;
+  padding: 8px 22px 8px 10px;
+  background: rgba(255, 255, 255, 0.95);
+  color: #1a0f2e;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+button.video-btn:hover { background: white; transform: scale(1.04); }
+.play-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: #ff1744;
+  color: white;
+  font-size: 16px;
+  padding-left: 3px;
+}

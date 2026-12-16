@@ -15,6 +15,7 @@ const levels = process.argv.slice(2).map(Number);
 const src = fs.readFileSync(path.join(__dirname, "..", "game.js"), "utf8");
 eval(src + `
 ;(function () {
+  stopDemo(); // switch off the title-screen preview
   const snap = () => ({ L: structuredClone(L), mode, save: structuredClone(save) });
   const load = (s) => { L = structuredClone(s.L); mode = s.mode; save = structuredClone(s.save); };
   const setAct = (a) => { for (const k in keys) keys[k] = false; if (a === 1) keys[" "] = true; if (a === 2) keys["arrowdown"] = true; };
